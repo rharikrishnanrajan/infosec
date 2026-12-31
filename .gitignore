@@ -11,6 +11,10 @@
 # Trunk / frontend build output
 /frontend/dist
 
+# AI agent skills & local lockfile
+.agents/
+skills-lock.json
+
 # OS & editor files
 .DS_Store
 Thumbs.db
