@@ -1,0 +1,16 @@
+# Environment & secrets (never commit .env)
+.env
+.env.*
+!.env.example
+
+# Rust build artifacts
+/target
+**/*.rs.bk
+*.pdb
+
+# Trunk / frontend build output
+/frontend/dist
+
+# OS & editor files
+.DS_Store
+Thumbs.db
