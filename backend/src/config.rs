@@ -129,7 +129,7 @@ impl Config {
         };
 
         let bind_addr_str =
-            get_opt(&map, "APP_BIND_ADDR").unwrap_or_else(|| "0.0.0.0:8081".to_string());
+            get_opt(&map, "APP_BIND_ADDR").unwrap_or_else(|| "0.0.0.0:8080".to_string());
         let bind_addr: SocketAddr = bind_addr_str.parse().map_err(|err| ConfigError::Invalid {
             name: "APP_BIND_ADDR",
             reason: format!("invalid socket address: {err}"),
@@ -141,6 +141,9 @@ impl Config {
                 name: "DATABASE_URL",
                 reason: "must start with postgres:// or postgresql://".to_string(),
             });
+        }
+        if app_env == AppEnv::Prod {
+            validate_prod_database_url(&database_url)?;
         }
 
         let supabase_url_raw = get_req(&map, "SUPABASE_URL")?;
@@ -323,6 +326,31 @@ fn get_req(map: &HashMap<String, String>, key: &'static str) -> Result<String, C
     get_opt(map, key).ok_or(ConfigError::Missing(key))
 }
 
+fn validate_prod_database_url(database_url: &str) -> Result<(), ConfigError> {
+    let parsed = Url::parse(database_url).map_err(|_| ConfigError::Invalid {
+        name: "DATABASE_URL",
+        reason: "invalid URL".to_string(),
+    })?;
+    let sslmodes: Vec<_> = parsed
+        .query_pairs()
+        .filter(|(k, _)| k == "sslmode")
+        .map(|(_, v)| v.into_owned())
+        .collect();
+    if sslmodes.is_empty()
+        || !sslmodes
+            .iter()
+            .all(|v| matches!(v.as_str(), "require" | "verify-ca" | "verify-full"))
+    {
+        return Err(ConfigError::Invalid {
+            name: "DATABASE_URL",
+            reason:
+                "must specify sslmode=require, sslmode=verify-ca, or sslmode=verify-full in prod"
+                    .to_string(),
+        });
+    }
+    Ok(())
+}
+
 fn parse_positive_u64(
     map: &HashMap<String, String>,
     key: &'static str,
@@ -367,10 +395,24 @@ mod tests {
         ]
     }
 
+    fn valid_prod_env(database_url: &str) -> Vec<(String, String)> {
+        let mut vars = valid_base_env();
+        vars.retain(|(k, _)| k != "APP_ENV" && k != "DATABASE_URL");
+        vars.push(("APP_ENV".into(), "prod".into()));
+        vars.push(("DATABASE_URL".into(), database_url.into()));
+        vars.push(("APP_FRONTEND_URL".into(), "https://app.example.com".into()));
+        vars.push((
+            "APP_CORS_ALLOWED_ORIGINS".into(),
+            "https://app.example.com".into(),
+        ));
+        vars
+    }
+
     #[test]
     fn loads_valid_dev_config_and_redacts_secrets() {
         let cfg = Config::from_pairs(valid_base_env()).expect("valid config");
         assert_eq!(cfg.app_env, AppEnv::Dev);
+        assert_eq!(cfg.bind_addr, "0.0.0.0:8080".parse().unwrap());
         assert_eq!(cfg.active_key_id, "k1");
         assert_eq!(cfg.supabase_bucket, "documents");
         assert_eq!(cfg.cors_allowed_origins, vec!["http://localhost:3000"]);
@@ -418,5 +460,52 @@ mod tests {
         vars.push(("APP_ENV".into(), "prod".into()));
         let err = Config::from_pairs(vars).unwrap_err();
         assert!(matches!(err, ConfigError::Missing("APP_FRONTEND_URL")));
+    }
+
+    #[test]
+    fn prod_accepts_allowed_database_sslmodes() {
+        for mode in ["require", "verify-ca", "verify-full"] {
+            let url =
+                format!("postgresql://postgres:secret@db.example.com:5432/postgres?sslmode={mode}");
+            let cfg = Config::from_pairs(valid_prod_env(&url)).expect("valid prod config");
+            assert_eq!(cfg.app_env, AppEnv::Prod);
+        }
+    }
+
+    #[test]
+    fn prod_rejects_disallowed_or_invalid_database_url_without_leaking_it() {
+        let bad_urls = [
+            "postgresql://postgres:supersecret@db.example.com:5432/postgres",
+            "postgresql://postgres:supersecret@db.example.com:5432/postgres?sslmode=disable",
+            "postgresql://postgres:supersecret@db.example.com:5432/postgres?sslmode=prefer",
+            "postgresql://postgres:supersecret@db.example.com:5432/postgres?sslmode=allow",
+            "postgresql://postgres:supersecret@db.example.com:5432/postgres?sslmode=disable&sslmode=require",
+            "postgresql://postgres:supersecret@db.example.com:notaport/postgres?sslmode=require",
+        ];
+        for bad_url in bad_urls {
+            let err = Config::from_pairs(valid_prod_env(bad_url)).unwrap_err();
+            assert!(matches!(
+                err,
+                ConfigError::Invalid {
+                    name: "DATABASE_URL",
+                    ..
+                }
+            ));
+            let msg = err.to_string();
+            assert!(!msg.contains("supersecret"), "error leaked secret: {msg}");
+            assert!(!msg.contains("db.example.com"), "error leaked host: {msg}");
+        }
+    }
+
+    #[test]
+    fn dev_allows_database_url_without_sslmode() {
+        let mut vars = valid_base_env();
+        vars.retain(|(k, _)| k != "DATABASE_URL");
+        vars.push((
+            "DATABASE_URL".into(),
+            "postgresql://postgres:secret@localhost:5432/postgres".into(),
+        ));
+        let cfg = Config::from_pairs(vars).expect("valid dev config");
+        assert_eq!(cfg.app_env, AppEnv::Dev);
     }
 }
