@@ -27,7 +27,7 @@ The logo goes in `frontend/assets/logo.png`; if missing, use a shield icon and t
 
 ## Configuration
 - API base URL is `/api`, overridable at build time with `API_BASE_URL` (`option_env!`). No secrets ever go into the frontend: everything in WASM is public.
-- `Trunk.toml`: serve on port 5173 and proxy `/api` to `http://localhost:8080/api`.
+- `Trunk.toml`: serve on port 5173 and proxy `/api` to `http://localhost:8081/api`.
 - Never read `D:\Infosec\.env` from the frontend or its build.
 
 ## Structure

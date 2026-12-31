@@ -29,7 +29,7 @@ Report crate and toolchain versions, health endpoints, the variables the backend
 `.gitignore` (`target/`, `frontend/dist/`, `.env`, `.env.*` except examples, Kubernetes secret files, kubeconfig, IDE and log files), `.gitattributes` (LF for `*.sh`, `Jenkinsfile*`, `*.yaml`), `.editorconfig`, root `README.md`.
 
 ## Part B: local development
-`docker-compose.yml` with `backend` (8080, `env_file: .env`, tmpfs `/tmp` of at least 256 MB) and `frontend` (8081). No database container. `dev.ps1` runs `cargo run -p backend` and `trunk serve` (from `frontend`). `build-all.ps1` runs fmt, clippy, test and release builds.
+`docker-compose.yml` with `backend` (8081, `env_file: .env`, tmpfs `/tmp` of at least 256 MB) and `frontend` (8082:8080). No database container. `dev.ps1` runs `cargo run -p backend` and `trunk serve` (from `frontend`). `build-all.ps1` runs fmt, clippy, test and release builds.
 
 ## Part C: Docker
 **Backend:** multi-stage. Build on a pinned official `rust` image (same version as `rust-toolchain.toml`), cache dependencies (`cargo-chef` or BuildKit cache mounts), `cargo build --release --locked -p backend`. Runtime on a pinned minimal image (distroless `cc` or debian slim) with CA certificates, non-root, port 8080, read-only root filesystem compatible.
